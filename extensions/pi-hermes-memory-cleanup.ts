@@ -22,6 +22,7 @@ import {
 	type CategoryBucket,
 } from "../src/categories.js";
 import type { SelectableItem } from "../src/selection.js";
+import { formatItemReview } from "../src/review.js";
 
 /**
  * /memory-cleanup — Hermes memory storage report and safe cleanup.
@@ -266,12 +267,20 @@ export function formatBucketReview(
 	lines.push(`${bucket.label} — ${members.length} entries`);
 	lines.push("");
 	for (const e of members) {
-		const ref = toRef(e.file, baseDir, e.index);
-		lines.push(`[${ref}] ~${e.estTokens} tok · ${e.bytes} B`);
-		lines.push(
-			`  created=${e.created ?? "unknown"} last=${e.last ?? "unknown"} project=${e.project ?? "(global)"} category=${e.category ?? "(untagged)"}`,
-		);
-		lines.push(e.text);
+		const item: SelectableItem = {
+			ref: toRef(e.file, baseDir, e.index),
+			file: e.file,
+			index: e.index,
+			label: e.text,
+			text: e.text,
+			tokens: e.estTokens,
+			bytes: e.bytes,
+			category: e.category,
+			project: e.project,
+			created: e.created,
+			last: e.last,
+		};
+		lines.push(...formatItemReview(item));
 		lines.push("");
 	}
 	return lines.join("\n");
@@ -427,9 +436,9 @@ Prune   — deletes old .recovery-* snapshots, keeping the newest 10
           per file (MEMORY.md, USER.md, failures.md).
 
 Multi-select keyboard model:
-  ↑/↓ or k/j   move cursor
-  space        toggle current item
-  enter        confirm (needs ≥1 picked)
+  ↑/↓ or k/j   move cursor (in focus view: move the focused entry)
+  space        toggle current item (in focus view: toggle the focused entry)
+  enter        confirm (needs ≥1 picked; list mode only)
   a            select all visible
   n            clear all visible
   c            clear all (including hidden picks)
@@ -437,8 +446,12 @@ Multi-select keyboard model:
   x            clear the filter
   s            cycle sort: cost → date → file
   t            select visible items with tokens >= N (inline number)
-  p            toggle preview pane (full entry text)
-  esc          exit mode / close preview / cancel
+  p            focus view — full text + metadata of the focused entry
+  v            selected view — full text of every picked entry (read-only)
+  tab          switch focus ↔ selected view (p/v also switch views)
+  pgup/pgdn    scroll the viewer; home/end jump to start/end
+  [ / ]        in selected view: jump to previous/next picked entry
+  esc          exit mode / close view / cancel
   ctrl+c       cancel
 
 Every mutating operation shows a dry-run preview and asks for

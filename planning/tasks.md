@@ -98,3 +98,11 @@ extras) is intentionally not started.
 - [ ] Search across all memory feeding the multi-select
 - [ ] Backup retention / prune (`prune --backups`)
 - [ ] Stale-by-age views + "stalest 25" review screen
+
+### Phase 6.G — memory viewer in the multi-select picker
+
+- [x] `src/review.ts`: shared `formatItemReview` / `formatSelectionReview` / `selectionHeaderLines`; `formatBucketReview` delegates to it
+- [x] `extensions/ui/multi-select.ts`: full-pane `focus` view (`p`) and read-only `selected` view (`v`), `tab` switch, `p`/`v` cross-switch, `pgup/pgdn`, `home/end`, `[`/`]` jump, `item i/n` status
+- [x] `classifyKey` gains `tab`; list-mode footer advertises `p focus · v selected`
+- [x] Tests: `test/review.test.ts` + extended `test/multiselect-component.test.ts` (focus/selected views, jump/clamp, tab round-trip, ctrl+c)
+- [x] Docs: `HELP`, README keyboard table, `.pi/agents.md` architecture table

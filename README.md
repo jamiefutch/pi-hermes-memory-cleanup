@@ -129,9 +129,9 @@ Trim, dedupe near-duplicates and bucket-clear all use the same checkbox picker:
 
 | Key | Action |
 |-----|--------|
-| `↑`/`↓` (`k`/`j`) | Move cursor |
-| `space` | Toggle current item |
-| `enter` | Confirm (needs ≥1 picked) |
+| `↑`/`↓` (`k`/`j`) | Move cursor (in focus view: move the focused entry) |
+| `space` | Toggle current item (in focus view: toggle the focused entry) |
+| `enter` | Confirm (needs ≥1 picked; list mode only) |
 | `a` | Select all **visible** |
 | `n` | Clear all **visible** |
 | `c` | Clear all (including hidden picks) |
@@ -139,9 +139,17 @@ Trim, dedupe near-duplicates and bucket-clear all use the same checkbox picker:
 | `x` | Clear the filter |
 | `s` | Cycle sort: cost → date → file |
 | `t` | Select visible items with tokens ≥ N (inline number) |
-| `p` | Toggle preview pane (full entry text) |
-| `esc` | Exit mode / close preview / cancel |
+| `p` | Focus view — full text + metadata of the focused entry |
+| `v` | Selected view — full text of every picked entry (read-only) |
+| `tab` | Switch focus ↔ selected view (`p`/`v` also switch views) |
+| `pgup`/`pgdn` | Scroll the viewer; `home`/`end` jump to start/end |
+| `[` / `]` | In selected view: jump to previous/next picked entry |
+| `esc` | Exit mode / close view / cancel |
 | `ctrl+c` | Cancel |
+
+Both viewer surfaces are full-pane and replace the list while open; `esc` (or
+`p`/`v`) returns to the list. The selected view includes picks hidden by the
+active filter and shows `item i/n` as you scroll or jump between entries.
 
 Filtering never drops picks — hidden-but-picked entries stay picked and the
 header shows `(N hidden)`. Picking every entry in a file warns inline, and

@@ -33,6 +33,11 @@ const KEYS = {
   space: ' ',
   backspace: '\x7f',
   ctrlC: '\x03',
+  tab: '\t',
+  pageUp: '\x1b[5~',
+  pageDown: '\x1b[6~',
+  home: '\x1b[H',
+  end: '\x1b[F',
 };
 
 function press(comp: MultiSelectComponent, ...keys: string[]): void {
@@ -54,6 +59,13 @@ describe('classifyKey', () => {
     expect(classifyKey(KEYS.ctrlC)).toBe('ctrl+c');
     expect(classifyKey('/')).toBe('/');
     expect(classifyKey('s')).toBe('s');
+    expect(classifyKey(KEYS.tab)).toBe('tab');
+    expect(classifyKey(KEYS.pageUp)).toBe('pageUp');
+    expect(classifyKey(KEYS.pageDown)).toBe('pageDown');
+    expect(classifyKey(KEYS.home)).toBe('home');
+    expect(classifyKey(KEYS.end)).toBe('end');
+    expect(classifyKey('[')).toBe('[');
+    expect(classifyKey(']')).toBe(']');
   });
 });
 
@@ -259,5 +271,247 @@ describe('MultiSelectComponent', () => {
       initiallyPicked: ['pi-hermes-memory/USER.md#0'],
     });
     expect(renderText(comp)).toContain('Picked: 1 entries');
+  });
+});
+
+describe('focus view (p)', () => {
+  it('opens the full text + metadata of the focused entry and hides the list', () => {
+    const comp = new MultiSelectComponent({
+      title: 'Trim entries',
+      items: ITEMS,
+      onPreview: (i) => `PREVIEW:${i.text}`,
+    });
+    press(comp, 'p');
+    const text = renderText(comp);
+    expect(text).toContain('Focus 1/4');
+    expect(text).toContain('[pi-hermes-memory/MEMORY.md#0]');
+    expect(text).toContain('created=unknown');
+    expect(text).toContain('PREVIEW:alpha memory entry');
+    // list rows are not rendered while a view is open
+    expect(text).not.toContain('[ ]');
+    expect(text).not.toContain('more rows');
+  });
+
+  it('up/down and k/j move the cursor and the view follows', () => {
+    const comp = new MultiSelectComponent({ title: 'Trim entries', items: ITEMS });
+    press(comp, 'p');
+    expect(renderText(comp)).toContain('alpha memory entry');
+    press(comp, KEYS.down);
+    expect(renderText(comp)).toContain('beta memory entry');
+    expect(renderText(comp)).toContain('Focus 2/4');
+    press(comp, 'j');
+    expect(renderText(comp)).toContain('delta project note');
+    press(comp, KEYS.up);
+    expect(renderText(comp)).toContain('beta memory entry');
+  });
+
+  it('space toggles the focused entry and the summary updates', () => {
+    const comp = new MultiSelectComponent({ title: 'Trim entries', items: ITEMS });
+    press(comp, 'p');
+    expect(renderText(comp)).toContain('Picked: 0 entries');
+    press(comp, KEYS.space);
+    expect(renderText(comp)).toContain('Picked: 1 entries');
+    press(comp, KEYS.space);
+    expect(renderText(comp)).toContain('Picked: 0 entries');
+  });
+
+  it('pgup/pgdn and home/end scroll the entry text', () => {
+    const longText = Array.from({ length: 40 }, (_, i) => `line ${i}`).join('\n');
+    const comp = new MultiSelectComponent({
+      title: 'Trim entries',
+      items: [item('pi-hermes-memory/MEMORY.md#0', 400, longText)],
+      pageSize: 5,
+    });
+    press(comp, 'p');
+    expect(renderText(comp)).toContain('line 0');
+    press(comp, KEYS.pageDown);
+    expect(renderText(comp)).not.toContain('line 0');
+    press(comp, KEYS.home);
+    expect(renderText(comp)).toContain('line 0');
+    press(comp, KEYS.end);
+    expect(renderText(comp)).toContain('line 39');
+    press(comp, KEYS.pageUp);
+    expect(renderText(comp)).not.toContain('line 39');
+  });
+
+  it('esc and p return to the list; esc again cancels', () => {
+    const comp = new MultiSelectComponent({ title: 'Trim entries', items: ITEMS });
+    press(comp, 'p');
+    expect(comp.currentView).toBe('focus');
+    press(comp, KEYS.esc);
+    expect(comp.currentView).toBe('list');
+    expect(comp.result).toBeNull();
+    press(comp, 'p');
+    press(comp, 'p');
+    expect(comp.currentView).toBe('list');
+    press(comp, KEYS.esc);
+    expect(comp.result).toEqual({ kind: 'cancelled' });
+  });
+
+  it('p is a no-op with a hint when there are no visible items', () => {
+    const comp = new MultiSelectComponent({ title: 'Trim entries', items: ITEMS });
+    press(comp, '/', 'z', 'z', 'z', 'z', KEYS.enter);
+    press(comp, 'p');
+    expect(comp.currentView).toBe('list');
+    expect(renderText(comp)).toContain('nothing to focus');
+  });
+
+  it('ignores enter while reading', () => {
+    const comp = new MultiSelectComponent({ title: 'Trim entries', items: ITEMS });
+    press(comp, KEYS.space, 'p', KEYS.enter);
+    expect(comp.result).toBeNull();
+    expect(comp.currentView).toBe('focus');
+  });
+});
+
+describe('selected view (v)', () => {
+  function pickedComp() {
+    const comp = new MultiSelectComponent({ title: 'Trim entries', items: ITEMS });
+    // cost order: MEMORY.md#0 (400), MEMORY.md#1 (300), dbmover (200), USER.md#0 (100)
+    press(comp, KEYS.space, KEYS.down, KEYS.space); // pick MEMORY.md#0 + MEMORY.md#1
+    return comp;
+  }
+
+  it('renders every picked entry in state.items order with totals', () => {
+    const comp = pickedComp();
+    press(comp, 'v');
+    const text = renderText(comp);
+    expect(comp.currentView).toBe('selected');
+    expect(text).toContain('Selected 2 of 4');
+    expect(text).toContain('[pi-hermes-memory/MEMORY.md#0]');
+    expect(text).toContain('[pi-hermes-memory/MEMORY.md#1]');
+    expect(text).toContain('alpha memory entry');
+    expect(text).toContain('beta memory entry');
+    expect(text).toContain('item 1/2');
+    expect(text).not.toContain('[ ]');
+  });
+
+  it('includes picks hidden by the filter and shows the hidden count', () => {
+    const comp = pickedComp();
+    press(comp, '/', 'u', 's', 'e', 'r', KEYS.enter); // only USER.md visible
+    press(comp, 'v');
+    const text = renderText(comp);
+    expect(text).toContain('Selected 2 of 4');
+    expect(text).toContain('alpha memory entry');
+    expect(text).toContain('beta memory entry');
+    expect(text).toContain('(2 hidden by filter)');
+  });
+
+  it('v with nothing picked shows the hint and stays in the list', () => {
+    const comp = new MultiSelectComponent({ title: 'Trim entries', items: ITEMS });
+    press(comp, 'v');
+    expect(comp.currentView).toBe('list');
+    expect(renderText(comp)).toContain('nothing picked');
+  });
+
+  it('scrolls with arrows, page keys and home/end', () => {
+    const long = (n: number) =>
+      Array.from({ length: 30 }, (_, i) => `e${n} line ${String(i).padStart(2, '0')}`).join('\n');
+    const items = [
+      item('pi-hermes-memory/MEMORY.md#0', 400, long(0)),
+      item('pi-hermes-memory/MEMORY.md#1', 300, long(1)),
+    ];
+    const comp = new MultiSelectComponent({ title: 'Trim entries', items, pageSize: 6 });
+    press(comp, 'a', 'v');
+    expect(renderText(comp)).toContain('e0 line 00');
+    press(comp, KEYS.down);
+    expect(renderText(comp)).toContain('e0 line 01');
+    press(comp, KEYS.pageDown);
+    expect(renderText(comp)).not.toContain('e0 line 01');
+    press(comp, KEYS.home);
+    expect(renderText(comp)).toContain('e0 line 00');
+    press(comp, KEYS.end);
+    expect(renderText(comp)).toContain('e1 line 29');
+    press(comp, KEYS.pageUp);
+    expect(renderText(comp)).not.toContain('e1 line 29');
+  });
+
+  it('] and [ jump between picked entries and update item i/n', () => {
+    const comp = new MultiSelectComponent({ title: 'Trim entries', items: ITEMS, pageSize: 4 });
+    press(comp, 'a', 'v'); // pick all 4
+    expect(renderText(comp)).toContain('item 1/4');
+    press(comp, ']');
+    expect(renderText(comp)).toContain('item 2/4');
+    expect(renderText(comp)).toContain('[pi-hermes-memory/MEMORY.md#1]');
+    press(comp, ']');
+    expect(renderText(comp)).toContain('item 3/4');
+    press(comp, '[');
+    expect(renderText(comp)).toContain('item 2/4');
+  });
+
+  it('] reaches the last entry even when its header sits below maxScroll', () => {
+    // Each block is 3 lines (header + meta + text); with pageSize 4 the last
+    // header (12) is past maxScroll (11).
+    const comp = new MultiSelectComponent({ title: 'Trim entries', items: ITEMS, pageSize: 4 });
+    press(comp, 'a', 'v');
+    press(comp, ']', ']', ']');
+    expect(renderText(comp)).toContain('item 4/4');
+    expect(renderText(comp)).toContain('[projects-memory/dbmover/MEMORY.md#0]');
+  });
+
+  it('space and enter are no-ops in the selected view', () => {
+    const comp = pickedComp();
+    press(comp, 'v', KEYS.space, KEYS.enter);
+    expect(comp.result).toBeNull();
+    expect(comp.currentView).toBe('selected');
+    expect(renderText(comp)).toContain('Selected 2 of 4');
+  });
+
+  it('v and esc return to the list', () => {
+    const comp = pickedComp();
+    press(comp, 'v');
+    press(comp, KEYS.esc);
+    expect(comp.currentView).toBe('list');
+    press(comp, 'v');
+    press(comp, 'v');
+    expect(comp.currentView).toBe('list');
+  });
+});
+
+describe('view switching', () => {
+  it('tab toggles focus ↔ selected; tab in list mode is a no-op', () => {
+    const comp = new MultiSelectComponent({ title: 'Trim entries', items: ITEMS });
+    press(comp, KEYS.space);
+    press(comp, KEYS.tab);
+    expect(comp.currentView).toBe('list'); // list mode: no-op
+    press(comp, 'p');
+    expect(comp.currentView).toBe('focus');
+    press(comp, KEYS.tab);
+    expect(comp.currentView).toBe('selected');
+    press(comp, KEYS.tab);
+    expect(comp.currentView).toBe('focus');
+  });
+
+  it('v inside focus view switches to selected; p inside selected switches to focus', () => {
+    const comp = new MultiSelectComponent({ title: 'Trim entries', items: ITEMS });
+    press(comp, KEYS.space);
+    press(comp, 'p');
+    press(comp, 'v');
+    expect(comp.currentView).toBe('selected');
+    press(comp, 'p');
+    expect(comp.currentView).toBe('focus');
+  });
+
+  it('re-entering selected view after toggling a pick shows the updated set', () => {
+    const comp = new MultiSelectComponent({ title: 'Trim entries', items: ITEMS });
+    press(comp, KEYS.space); // pick MEMORY.md#0
+    press(comp, 'p', KEYS.space); // toggle MEMORY.md#0 off while in focus view
+    press(comp, KEYS.tab); // to selected view — nothing picked
+    expect(comp.currentView).toBe('focus');
+    expect(renderText(comp)).toContain('nothing picked');
+    press(comp, KEYS.space); // pick it again from focus view
+    press(comp, KEYS.tab);
+    expect(comp.currentView).toBe('selected');
+    expect(renderText(comp)).toContain('Selected 1 of 4');
+    expect(renderText(comp)).toContain('alpha memory entry');
+  });
+
+  it('ctrl+c cancels from either view', () => {
+    const a = new MultiSelectComponent({ title: 'Trim entries', items: ITEMS });
+    press(a, 'p', KEYS.ctrlC);
+    expect(a.result).toEqual({ kind: 'cancelled' });
+    const b = new MultiSelectComponent({ title: 'Trim entries', items: ITEMS });
+    press(b, KEYS.space, 'v', KEYS.ctrlC);
+    expect(b.result).toEqual({ kind: 'cancelled' });
   });
 });

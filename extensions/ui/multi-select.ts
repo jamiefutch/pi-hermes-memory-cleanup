@@ -17,6 +17,7 @@ import {
 	type SelectableItem,
 	type SelectionState,
 } from "../../src/selection.js";
+import { formatItemReview, formatSelectionReview, selectionHeaderLines } from "../../src/review.js";
 
 export interface MultiSelectOptions {
 	readonly title: string;
@@ -32,6 +33,7 @@ export type MultiSelectResult =
 	| { readonly kind: "cancelled" };
 
 type Mode = "normal" | "filter" | "token";
+type View = "list" | "focus" | "selected";
 
 const DEFAULT_PAGE_SIZE = 15;
 
@@ -47,6 +49,7 @@ function formatBytesShort(bytes: number): string {
 export function classifyKey(data: string): string | null {
 	if (data === "\x1b") return "esc";
 	if (data === "\r" || data === "\n") return "enter";
+	if (data === "\t") return "tab";
 	if (data === " ") return "space";
 	if (data === "\x7f" || data === "\b") return "backspace";
 	if (data === "\x03") return "ctrl+c";
@@ -56,6 +59,7 @@ export function classifyKey(data: string): string | null {
 	if (data === "\x1b[6~") return "pageDown";
 	if (matchesKey(data, Key.escape)) return "esc";
 	if (matchesKey(data, Key.enter)) return "enter";
+	if (matchesKey(data, Key.tab)) return "tab";
 	if (matchesKey(data, Key.space)) return "space";
 	if (matchesKey(data, Key.backspace)) return "backspace";
 	if (matchesKey(data, Key.up)) return "up";
@@ -72,13 +76,18 @@ export function classifyKey(data: string): string | null {
 /**
  * Checkbox multi-select over a pure `SelectionState`.
  * Headless-testable: drive `handleInput` with raw key strings, assert `render`.
+ *
+ * `p` opens the full-pane focus view (the cursor entry's full text + metadata);
+ * `v` opens the read-only selected view (every picked entry's full text, in
+ * `state.items` order, including picks hidden by the filter).
  */
 export class MultiSelectComponent {
 	private state: SelectionState;
 	private mode: Mode = "normal";
+	private view: View = "list";
+	private viewScroll = 0;
+	private selectedIndex = 0;
 	private inputBuffer = "";
-	private previewOpen = false;
-	private previewScroll = 0;
 	private hint = "";
 	private readonly title: string;
 	private readonly pageSize: number;
@@ -105,6 +114,11 @@ export class MultiSelectComponent {
 		return this.state;
 	}
 
+	/** Current viewer surface: `list`, `focus` or `selected`. */
+	get currentView(): View {
+		return this.view;
+	}
+
 	private finish(result: MultiSelectResult): void {
 		this.finished = result;
 		this.done?.(result);
@@ -112,6 +126,64 @@ export class MultiSelectComponent {
 
 	private selectedItem(): SelectableItem | undefined {
 		return visibleItems(this.state)[this.state.cursor];
+	}
+
+	private pickedItems(): SelectableItem[] {
+		return this.state.items.filter((i) => this.state.picked.has(i.ref));
+	}
+
+	private reviewOptions(): { onPreview?: (item: SelectableItem) => string } {
+		return this.onPreview ? { onPreview: this.onPreview } : {};
+	}
+
+	private focusLines(): string[] {
+		const item = this.selectedItem();
+		return item ? formatItemReview(item, this.reviewOptions()) : [];
+	}
+
+	private selectedLines(): { lines: string[]; headers: number[]; items: SelectableItem[] } {
+		const items = this.pickedItems();
+		const options = this.reviewOptions();
+		return {
+			items,
+			lines: formatSelectionReview(items, options),
+			headers: selectionHeaderLines(items, options),
+		};
+	}
+
+	private maxScroll(lines: readonly string[]): number {
+		return Math.max(0, lines.length - this.pageSize);
+	}
+
+	private clampScroll(lines: readonly string[]): void {
+		this.viewScroll = Math.max(0, Math.min(this.viewScroll, this.maxScroll(lines)));
+	}
+
+	private openFocusView(): void {
+		if (!this.selectedItem()) {
+			this.hint = "nothing to focus — no visible entries";
+			return;
+		}
+		this.view = "focus";
+		this.viewScroll = 0;
+		this.hint = "";
+	}
+
+	private openSelectedView(): void {
+		if (this.pickedItems().length === 0) {
+			this.hint = "nothing picked — press space to pick an entry";
+			return;
+		}
+		this.view = "selected";
+		this.viewScroll = 0;
+		this.selectedIndex = 0;
+		this.hint = "";
+	}
+
+	private backToList(): void {
+		this.view = "list";
+		this.viewScroll = 0;
+		this.hint = "";
 	}
 
 	private totalByFile(): Record<string, number> {
@@ -148,21 +220,13 @@ export class MultiSelectComponent {
 			return;
 		}
 
-		if (this.previewOpen) {
-			// In preview: up/down scroll, esc/p closes, everything else falls through.
-			if (key === "up") {
-				this.previewScroll = Math.max(0, this.previewScroll - 1);
-				return;
-			}
-			if (key === "down") {
-				this.previewScroll += 1;
-				return;
-			}
-			if (key === "esc" || key === "p") {
-				this.previewOpen = false;
-				this.previewScroll = 0;
-				return;
-			}
+		if (this.view === "focus") {
+			this.handleFocusView(key);
+			return;
+		}
+		if (this.view === "selected") {
+			this.handleSelectedView(key);
+			return;
 		}
 
 		this.hint = "";
@@ -218,10 +282,10 @@ export class MultiSelectComponent {
 				this.inputBuffer = "";
 				return;
 			case "p":
-				if (this.selectedItem()) {
-					this.previewOpen = true;
-					this.previewScroll = 0;
-				}
+				this.openFocusView();
+				return;
+			case "v":
+				this.openSelectedView();
 				return;
 			case "x":
 				this.state = setFilter(this.state, "");
@@ -241,6 +305,114 @@ export class MultiSelectComponent {
 			default:
 				return;
 		}
+	}
+
+	private handleFocusView(key: string | null): void {
+		if (key === "ctrl+c") {
+			this.finish({ kind: "cancelled" });
+			return;
+		}
+		if (key === "esc" || key === "p") {
+			this.backToList();
+			return;
+		}
+		if (key === "v" || key === "tab") {
+			this.openSelectedView();
+			return;
+		}
+		if (key === "up" || key === "k") {
+			this.state = moveCursor(this.state, -1, 1);
+			this.viewScroll = 0;
+			this.hint = "";
+			return;
+		}
+		if (key === "down" || key === "j") {
+			this.state = moveCursor(this.state, 1, 1);
+			this.viewScroll = 0;
+			this.hint = "";
+			return;
+		}
+		if (key === "space") {
+			this.state = toggleCursor(this.state);
+			this.hint = "";
+			return;
+		}
+		const lines = this.focusLines();
+		if (key === "pageUp") {
+			this.viewScroll -= this.pageSize;
+			this.clampScroll(lines);
+			return;
+		}
+		if (key === "pageDown") {
+			this.viewScroll += this.pageSize;
+			this.clampScroll(lines);
+			return;
+		}
+		if (key === "home") {
+			this.viewScroll = 0;
+			return;
+		}
+		if (key === "end") {
+			this.viewScroll = this.maxScroll(lines);
+			return;
+		}
+		// enter and anything else is ignored while reading
+	}
+
+	private handleSelectedView(key: string | null): void {
+		if (key === "ctrl+c") {
+			this.finish({ kind: "cancelled" });
+			return;
+		}
+		if (key === "esc" || key === "v") {
+			this.backToList();
+			return;
+		}
+		if (key === "p" || key === "tab") {
+			this.openFocusView();
+			return;
+		}
+		const { lines, headers, items } = this.selectedLines();
+		const max = this.maxScroll(lines);
+		const syncIndex = () => {
+			let idx = 0;
+			for (let i = 0; i < headers.length; i++) {
+				if (headers[i] <= this.viewScroll) idx = i;
+			}
+			this.selectedIndex = idx;
+		};
+		const scrollBy = (delta: number) => {
+			this.viewScroll = Math.max(0, Math.min(this.viewScroll + delta, max));
+			syncIndex();
+		};
+
+		if (key === "up" || key === "k") return scrollBy(-1);
+		if (key === "down" || key === "j") return scrollBy(1);
+		if (key === "pageUp") return scrollBy(-this.pageSize);
+		if (key === "pageDown") return scrollBy(this.pageSize);
+		if (key === "home") {
+			this.viewScroll = 0;
+			syncIndex();
+			return;
+		}
+		if (key === "end") {
+			this.viewScroll = max;
+			syncIndex();
+			return;
+		}
+		if (key === "]") {
+			this.selectedIndex = Math.min(this.selectedIndex + 1, items.length - 1);
+			this.viewScroll = headers[this.selectedIndex] ?? 0;
+			this.clampScroll(lines);
+			return;
+		}
+		if (key === "[") {
+			this.selectedIndex = Math.max(this.selectedIndex - 1, 0);
+			this.viewScroll = headers[this.selectedIndex] ?? 0;
+			this.clampScroll(lines);
+			return;
+		}
+		// space and enter are no-ops in the read-only selected view
 	}
 
 	private handleFilterInput(key: string | null, data: string): void {
@@ -296,9 +468,6 @@ export class MultiSelectComponent {
 
 	render(width: number): string[] {
 		const inner = Math.max(20, width - 4);
-		const visible = visibleItems(this.state);
-		const summary = summarize(this.state);
-		const hidden = hiddenPickedCount(this.state);
 		const lines: string[] = [];
 
 		const border = (left: string, right: string): string => {
@@ -310,6 +479,26 @@ export class MultiSelectComponent {
 		const blank = (): string => row("");
 
 		lines.push(border("┌", "┐"));
+		if (this.view === "focus") {
+			this.renderFocusView(lines, row, blank);
+		} else if (this.view === "selected") {
+			this.renderSelectedView(lines, row, blank);
+		} else {
+			this.renderListView(lines, row, blank);
+		}
+		lines.push(bottomBorder());
+		return lines;
+	}
+
+	private renderListView(
+		lines: string[],
+		row: (content: string) => string,
+		blank: () => string,
+	): void {
+		const visible = visibleItems(this.state);
+		const summary = summarize(this.state);
+		const hidden = hiddenPickedCount(this.state);
+
 		lines.push(
 			row(
 				`Filter: ${this.state.filter || "(none)"}   Sort: ${this.state.sort}   Picked: ${summary.count}` +
@@ -345,8 +534,7 @@ export class MultiSelectComponent {
 		}
 
 		lines.push(blank());
-		const emptyWarn = this.wouldEmptyFiles();
-		for (const file of emptyWarn) {
+		for (const file of this.wouldEmptyFiles()) {
 			lines.push(row(`⚠ picking all of ${file} would empty it; planTrim will keep 1`));
 		}
 		lines.push(
@@ -355,24 +543,86 @@ export class MultiSelectComponent {
 			),
 		);
 
-		if (this.previewOpen) {
-			const item = this.selectedItem();
-			if (item) {
-				const text = this.onPreview ? this.onPreview(item) : item.text;
-				const previewLines = text.split(/\r?\n/);
-				const maxScroll = Math.max(0, previewLines.length - 1);
-				const scroll = Math.min(this.previewScroll, maxScroll);
-				const slice = previewLines.slice(scroll, scroll + this.pageSize);
-				lines.push(row(`── preview ${item.ref} ──`));
-				for (const pl of slice) lines.push(row(pl));
-			}
-		}
-
 		if (this.hint) lines.push(row(this.hint));
 		lines.push(row("↑↓/jk move · space toggle · a all · n none · c clear-all · / filter"));
-		lines.push(row("s sort · p preview · t tokens · enter confirm · esc cancel · x clear filter"));
-		lines.push(bottomBorder());
-		return lines;
+		lines.push(row("s sort · t tokens · p focus · v selected · enter confirm · esc cancel · x clear filter"));
+	}
+
+	private renderFocusView(
+		lines: string[],
+		row: (content: string) => string,
+		blank: () => string,
+	): void {
+		const item = this.selectedItem();
+		const summary = summarize(this.state);
+		const visible = visibleItems(this.state);
+		if (!item) {
+			lines.push(row("Nothing to focus — no visible entries."));
+			lines.push(row("p/esc back to list"));
+			return;
+		}
+		const review = this.focusLines();
+		const max = this.maxScroll(review);
+		const scroll = Math.min(this.viewScroll, max);
+		const slice = review.slice(scroll, scroll + this.pageSize);
+
+		lines.push(
+			row(
+				`Focus ${this.state.cursor + 1}/${visible.length} · Filter: ${this.state.filter || "(none)"} · Picked: ${summary.count}`,
+			),
+		);
+		lines.push(blank());
+		for (const l of slice) lines.push(row(l));
+		const remaining = review.length - (scroll + slice.length);
+		if (remaining > 0) lines.push(row(`  … ${remaining} more lines …`));
+		lines.push(blank());
+		lines.push(
+			row(
+				`Picked: ${summary.count} entries · ~${summary.tokens.toLocaleString()} tokens · ${formatBytesShort(summary.bytes)}`,
+			),
+		);
+		if (this.hint) lines.push(row(this.hint));
+		lines.push(row("↑↓/jk move · pgup/pgdn scroll · home/end · space toggle · tab/v selected"));
+		lines.push(row("p/esc back to list · ctrl+c cancel"));
+	}
+
+	private renderSelectedView(
+		lines: string[],
+		row: (content: string) => string,
+		blank: () => string,
+	): void {
+		const summary = summarize(this.state);
+		const hidden = hiddenPickedCount(this.state);
+		const { lines: review, items } = this.selectedLines();
+		if (items.length === 0) {
+			lines.push(row("Nothing picked — press space to pick an entry."));
+			lines.push(row("v/esc back to list"));
+			return;
+		}
+		const max = this.maxScroll(review);
+		const scroll = Math.min(this.viewScroll, max);
+		const slice = review.slice(scroll, scroll + this.pageSize);
+		const idx = Math.min(this.selectedIndex, items.length - 1);
+		const hiddenNote = hidden > 0 ? ` (${hidden} hidden by filter)` : "";
+
+		lines.push(
+			row(
+				`Selected ${summary.count} of ${this.state.items.length} · ~${summary.tokens.toLocaleString()} tok · ${formatBytesShort(summary.bytes)} · item ${idx + 1}/${items.length}${hiddenNote}`,
+			),
+		);
+		lines.push(blank());
+		for (const l of slice) lines.push(row(l));
+		const remaining = review.length - (scroll + slice.length);
+		if (remaining > 0) lines.push(row(`  … ${remaining} more lines …`));
+		lines.push(blank());
+		lines.push(
+			row(
+				`Picked: ${summary.count} entries · ~${summary.tokens.toLocaleString()} tokens · ${formatBytesShort(summary.bytes)}`,
+			),
+		);
+		if (this.hint) lines.push(row(this.hint));
+		lines.push(row("↑↓/jk scroll · pgup/pgdn page · home/end · [ / ] jump entry"));
+		lines.push(row("tab/p focus · v/esc back to list · ctrl+c cancel"));
 	}
 }
 

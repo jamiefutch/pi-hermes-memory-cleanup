@@ -103,6 +103,7 @@ This package's pi command surface belongs to the **pi-hermes-memory `memory-*` f
 | `src/trim.ts` | Arbitrary entry-pick removal planning (never blanks a file) + `filterEntries` |
 | `src/categories.ts` | Bucket grouping by target / failure category / project |
 | `src/selection.ts` | Pure multi-select model (toggle/filter/sort/bulk/summarize) |
+| `src/review.ts` | Shared entry/selection review formatting (focus + selected views, browse review) |
 | `src/cli.ts` | `report` / `limits` / `browse` / `trim` / `prune` / `dedupe` subcommands + filter/JSON flags |
 | `extensions/pi-hermes-memory-cleanup.ts` | `/memory-cleanup` pi command (memory-* family) wrapping the CLI, with interactive menu (Report / Limits / Browse / Trim / Dedupe / Prune) |
 | `extensions/ui/multi-select.ts` | pi-tui checkbox picker used by trim, dedupe near-duplicates and bucket clear |
