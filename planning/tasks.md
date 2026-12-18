@@ -45,3 +45,56 @@
 - [x] Trim operation (interactive entry picker, backup + confirm)
 - [x] Manifest + settings wiring verified (extension loads at pi startup)
 - [x] Publish to npm
+
+## Phase 6: Enhancements 1 — multi-select clearing, category navigation, roadmap
+
+Tracked from `planning/enhancements1.md`. Phases 6.A–6.E are done; 6.F (tier-1
+extras) is intentionally not started.
+
+### Phase 6.A — foundation
+
+- [x] `src/parse.ts`: `category`, `project`, `target`; `project64` decode; fix `META_RE` so `created`/`last` survive `project64=`
+- [x] `src/refs.ts`: `resolveAgentDir()` (env-aware), `toRelPath`, `toRef` — agent-dir-relative refs
+- [x] `src/analyze.ts`: discover `projects-memory/*/MEMORY.md`; respect `PI_CODING_AGENT_DIR`; `listAllMemoryFiles()`; wire all 4 `markdownFiles` sites
+- [x] `src/limits.ts`: `hermesConfigPath()` derives from `resolveAgentDir()`
+- [x] `src/backup.ts`: disambiguated backup paths (agent-dir-relative) + `manifest.json`
+- [x] `src/dedupe.ts`: `parseEntryRef(ref, knownFiles, baseDir)`; `executeDedupe(..., baseDir)`
+- [x] `src/categories.ts`: `groupByCategory` / `groupByTarget` / `groupByProject` / `bucketEntries` / `findBucket`
+- [x] Tests: parse metadata/category/project64, categories, ref disambiguation, backup collision
+
+### Phase 6.B — selection model
+
+- [x] `src/selection.ts`: pure selection model (toggle/filter/sort/cursor/bulk/summarize)
+- [x] `src/trim.ts`: `filterEntries` (AND semantics, undated policy), `undatedEntries`, `buildSelectableItems`
+- [x] Tests: selection model, filter combinations
+
+### Phase 6.C — multi-select UI
+
+- [x] `@earendil-works/pi-tui` added to peerDependencies + devDependencies (`"*"`)
+- [x] `extensions/ui/multi-select.ts`: checkbox component (windowed rows, no `ScrollView`), lazy-loaded via `await import`
+- [x] `trimFlow` / `dedupeFlow` wired to the picker; `dedupeFlow` offers near-duplicates even when the auto-plan is empty
+- [x] `pickRefs` / `pickAndTrim` shared helpers exported for tests and browse
+- [x] Tests: headless component tests, pickAndTrim integration
+
+### Phase 6.D — browse flow
+
+- [x] Menu entry `🗂 Browse by type / category`
+- [x] `browseFlow`: axis → bucket → review (paged at 100) → action (clear some / clear all / back)
+- [x] Reuses `pickAndTrim`; project files labeled as not injected in policy-only mode
+- [x] Tests: scripted-`ctx` browse flow (review + clear all + clear some + never-empty guard)
+
+### Phase 6.E — CLI parity + docs
+
+- [x] Flags: `--category`, `--project`, `--file`, `--older-than`, `--min-tokens`, `--json`, `--by-category`
+- [x] `browse` subcommand + `main()` branch; relative-path plan summaries
+- [x] `HELP`, `registerCommand` description, README keyboard table + flags
+- [x] `.pi/agents.md` architecture table + data layout + `pi.extensions` drift fix; `.pi/locations.md` `projects-memory/`
+- [x] `npx tsc --noEmit` clean, `npx vitest run` green
+
+### Phase 6.F — tier-1 extras (not started)
+
+- [ ] Undo / restore from backup (`restore --from <ts>`)
+- [ ] Config file for defaults (`hermes-cleanup-config.json`)
+- [ ] Search across all memory feeding the multi-select
+- [ ] Backup retention / prune (`prune --backups`)
+- [ ] Stale-by-age views + "stalest 25" review screen

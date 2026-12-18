@@ -1,6 +1,6 @@
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
+import { resolveAgentDir } from './refs.js';
 
 /** Subset of pi-hermes-memory's MemoryConfig relevant to context size. */
 export interface HermesLimits {
@@ -24,8 +24,8 @@ const DEFAULTS: HermesLimits = {
   failureInjectionMaxEntries: 5,
 };
 
-export function hermesConfigPath(): string {
-  return path.join(os.homedir(), '.pi', 'agent', 'hermes-memory-config.json');
+export function hermesConfigPath(agentDir = resolveAgentDir()): string {
+  return path.join(agentDir, 'hermes-memory-config.json');
 }
 
 /** Load Hermes limits: defaults merged with ~/.pi/agent/hermes-memory-config.json. */

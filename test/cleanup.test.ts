@@ -79,7 +79,7 @@ describe('backupFiles', () => {
   it('copies files into a timestamped dir', () => {
     const p = path.join(tmp, 'MEMORY.md');
     fs.writeFileSync(p, 'content');
-    const dir = backupFiles([p], path.join(tmp, 'backups'));
+    const dir = backupFiles([p], path.join(tmp, 'backups'), tmp);
     expect(dir).not.toBeNull();
     expect(fs.readFileSync(path.join(dir!, 'MEMORY.md'), 'utf8')).toBe('content');
     expect(fs.existsSync(p)).toBe(true); // original untouched
@@ -87,6 +87,42 @@ describe('backupFiles', () => {
 
   it('returns null when nothing exists to copy', () => {
     expect(backupFiles([path.join(tmp, 'nope.md')], tmp)).toBeNull();
+  });
+
+  it('disambiguates global and project MEMORY.md files (no overwrite)', () => {
+    const agentDir = path.join(tmp, 'agent');
+    const globalFile = path.join(agentDir, 'pi-hermes-memory', 'MEMORY.md');
+    const projectFile = path.join(agentDir, 'projects-memory', 'dbmover', 'MEMORY.md');
+    fs.mkdirSync(path.dirname(globalFile), { recursive: true });
+    fs.mkdirSync(path.dirname(projectFile), { recursive: true });
+    fs.writeFileSync(globalFile, 'global content');
+    fs.writeFileSync(projectFile, 'project content');
+
+    const dir = backupFiles([globalFile, projectFile], path.join(tmp, 'backups'), agentDir);
+    expect(dir).not.toBeNull();
+    expect(
+      fs.readFileSync(path.join(dir!, 'pi-hermes-memory', 'MEMORY.md'), 'utf8'),
+    ).toBe('global content');
+    expect(
+      fs.readFileSync(path.join(dir!, 'projects-memory', 'dbmover', 'MEMORY.md'), 'utf8'),
+    ).toBe('project content');
+
+    const manifest = JSON.parse(fs.readFileSync(path.join(dir!, 'manifest.json'), 'utf8'));
+    expect(manifest.files).toEqual([
+      { backup: 'pi-hermes-memory/MEMORY.md', original: globalFile },
+      { backup: 'projects-memory/dbmover/MEMORY.md', original: projectFile },
+    ]);
+  });
+
+  it('never escapes the backup dir for files outside baseDir', () => {
+    const outside = path.join(tmp, 'elsewhere', 'NOTE.md');
+    fs.mkdirSync(path.dirname(outside), { recursive: true });
+    fs.writeFileSync(outside, 'outside content');
+    const dir = backupFiles([outside], path.join(tmp, 'backups'), path.join(tmp, 'agent'));
+    expect(dir).not.toBeNull();
+    const copied = fs.readdirSync(dir!, { recursive: true }) as string[];
+    expect(copied.some((f) => f.includes('NOTE.md'))).toBe(true);
+    expect(copied.some((f) => f.includes('..'))).toBe(false);
   });
 });
 
@@ -127,7 +163,7 @@ describe('planDedupe', () => {
 });
 
 describe('parseEntryRef', () => {
-  it('matches by basename', () => {
+  it('matches by basename (legacy, no baseDir)', () => {
     const ref = parseEntryRef('MEMORY.md#3', ['/root/MEMORY.md', '/root/USER.md']);
     expect(ref).toEqual({ file: '/root/MEMORY.md', index: 3 });
   });
@@ -135,5 +171,25 @@ describe('parseEntryRef', () => {
   it('rejects malformed refs', () => {
     expect(parseEntryRef('garbage', ['/root/MEMORY.md'])).toBeNull();
     expect(parseEntryRef('NOPE.md#1', ['/root/MEMORY.md'])).toBeNull();
+  });
+
+  it('resolves agent-dir-relative refs with a baseDir', () => {
+    const baseDir = '/root';
+    const known = ['/root/pi-hermes-memory/MEMORY.md', '/root/projects-memory/dbmover/MEMORY.md'];
+    expect(parseEntryRef('pi-hermes-memory/MEMORY.md#3', known, baseDir)).toEqual({
+      file: '/root/pi-hermes-memory/MEMORY.md',
+      index: 3,
+    });
+    expect(parseEntryRef('projects-memory/dbmover/MEMORY.md#3', known, baseDir)).toEqual({
+      file: '/root/projects-memory/dbmover/MEMORY.md',
+      index: 3,
+    });
+  });
+
+  it('short form MEMORY.md#3 is an alias for the global file, not a project MEMORY.md', () => {
+    const baseDir = '/root';
+    const known = ['/root/pi-hermes-memory/MEMORY.md', '/root/projects-memory/dbmover/MEMORY.md'];
+    const ref = parseEntryRef('MEMORY.md#3', known, baseDir);
+    expect(ref).toEqual({ file: '/root/pi-hermes-memory/MEMORY.md', index: 3 });
   });
 });

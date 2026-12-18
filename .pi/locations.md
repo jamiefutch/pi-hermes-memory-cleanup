@@ -36,6 +36,14 @@ Hermes stores runtime persistent memory at:
 ~/.pi/agent/pi-hermes-memory/
 ```
 
+Project memory lives alongside it (a sibling, not a child):
+
+```
+~/.pi/agent/projects-memory/<project>/MEMORY.md
+```
+
+Both roots derive from the agent dir (`PI_CODING_AGENT_DIR`, default `~/.pi/agent`).
+
 Files of interest:
 
 - `MEMORY.md` — global/project memories (loaded into context)
@@ -47,7 +55,8 @@ Files of interest:
 - `.recovery-*` — automatic backup snapshots of the markdown files
 - `.<base>.retired-*` — retired/consolidated memory entries
 - `.consolidation-locks/` — consolidation lock SQLite database
-- `.cleanup-backups/` — backups created by this project's dedupe command
+- `.cleanup-backups/` — backups created by this project's trim/dedupe commands (agent-dir-relative paths + `manifest.json`)
+- `../projects-memory/<project>/MEMORY.md` — per-project memory (not injected in policy-only mode)
 
 Entry format and recovery filename grammar are documented in `.pi/agents.md` (Hermes Data Layout).
 

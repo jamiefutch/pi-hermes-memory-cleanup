@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import os from 'node:os';
+import { resolveAgentDir } from './refs.js';
 
 export interface HermesPathInfo {
   readonly root: string;
@@ -11,13 +11,40 @@ export interface HermesPathInfo {
   readonly sessionsDb: string;
   readonly recoveryFiles: readonly string[];
   readonly retiredFiles: readonly string[];
+  /** `projects-memory/<project>/MEMORY.md` files (siblings of the Hermes root). */
+  readonly projectMemoryFiles: readonly string[];
 }
 
-export function getHermesRoot(): string {
-  return path.join(os.homedir(), '.pi', 'agent', 'pi-hermes-memory');
+export function getHermesRoot(agentDir = resolveAgentDir()): string {
+  return path.join(agentDir, 'pi-hermes-memory');
 }
 
-export function listHermesFiles(root = getHermesRoot()): HermesPathInfo {
+/** Discover `projects-memory/<project>/MEMORY.md` under the agent dir. */
+export function listProjectMemoryFiles(agentDir: string): string[] {
+  const projectsRoot = path.join(agentDir, 'projects-memory');
+  let projectDirs: string[];
+  try {
+    projectDirs = fs.readdirSync(projectsRoot);
+  } catch {
+    return [];
+  }
+  const files: string[] = [];
+  for (const name of projectDirs.sort()) {
+    const candidate = path.join(projectsRoot, name, 'MEMORY.md');
+    try {
+      if (fs.statSync(candidate).isFile()) files.push(candidate);
+    } catch {
+      // no MEMORY.md for this project — skip
+    }
+  }
+  return files;
+}
+
+export function listHermesFiles(root = getHermesRoot(), agentDir = path.dirname(root)): HermesPathInfo {
+  // Discovered before the early return so a machine with projects-memory/ but
+  // no pi-hermes-memory/ still yields project files.
+  const projectMemoryFiles = listProjectMemoryFiles(agentDir);
+
   if (!fs.existsSync(root)) {
     return {
       root,
@@ -28,6 +55,7 @@ export function listHermesFiles(root = getHermesRoot()): HermesPathInfo {
       sessionsDb: path.join(root, 'sessions.db'),
       recoveryFiles: [],
       retiredFiles: [],
+      projectMemoryFiles,
     };
   }
 
@@ -46,7 +74,13 @@ export function listHermesFiles(root = getHermesRoot()): HermesPathInfo {
     retiredFiles: entries
       .filter((f) => f.includes('retired'))
       .map((f) => path.join(root, f)),
+    projectMemoryFiles,
   };
+}
+
+/** Union of the global Hermes markdown files and every project memory file. */
+export function listAllMemoryFiles(files: HermesPathInfo): string[] {
+  return [files.memoryMd, files.userMd, files.failuresMd, ...files.projectMemoryFiles];
 }
 
 export function fileSizeBytes(filePath: string): number {
